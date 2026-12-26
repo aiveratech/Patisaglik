@@ -52,11 +52,13 @@ jobs:
         run: |
           set -euo pipefail
           shopt -s dotglob
+          rm -f extracted/.github/workflows/*.yml extracted/.github/workflows/*.yaml 2>/dev/null || true
           cp -a extracted/. .
           rm -rf extracted
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add -A -- . ':!.github/workflows/**'
+          git add -A
+          git reset -q -- .github/workflows/ci.yml .github/workflows/*.yaml .github/workflows/*.yml || true
           if git diff --cached --quiet; then
             echo "No source changes to publish."
             exit 0
