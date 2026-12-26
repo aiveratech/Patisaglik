@@ -6,6 +6,11 @@ import { createServer as createViteServer } from "vite";
 import { GoogleGenAI } from "@google/genai";
 import admin from 'firebase-admin';
 import { getFirestore, Firestore } from 'firebase-admin/firestore';
+import { randomUUID } from 'node:crypto';
+import { validateAgentTaskInput } from './src/agents/taskSchema';
+import { getAgentDefinition } from './src/agents/registry';
+import { loadAgentInstruction } from './src/agents/promptLoader';
+import { runSpecialistAgent } from './src/agents/geminiAdapter';
 
 // Default server-side AI system prompt (never accepted from client requests)
 const SERVER_SYSTEM_PROMPT = `Sen "PatiSağlık" adında, Türkiye'nin evcil hayvan ekosistemine hizmet eden, çok modüllü ve çok modlu (multimodal) bir yapay zeka süper asistanısın. Beş ana modülün var. Kullanıcının girdisine (metin, fotoğraf, video, ses veya doğrudan modül ismi) göre otomatik olarak doğru modüle geç ve o modülün talimatlarıyla cevap ver.
@@ -314,6 +319,107 @@ async function startServer() {
     }
   });
 
+  // Controlled specialist-agent task API. Gemini calls stay server-side.
+  const isAgentOperator = async (user: admin.auth.DecodedIdToken): Promise<boolean> => {
+    if (user.admin === true) return true;
+    if (user.email === 'aiverateknolojias@gmail.com' && user.email_verified === true) return true;
+    if (!adminDb) return false;
+    const snap = await adminDb.collection('users').doc(user.uid).get();
+    return snap.exists && snap.data()?.role === 'admin';
+  };
+
+  app.post("/api/agents/tasks", authenticate, async (req, res) => {
+    try {
+      const user = (req as express.Request & { user?: admin.auth.DecodedIdToken }).user;
+      if (!user || !(await isAgentOperator(user))) return res.status(403).json({ error: 'Yönetici yetkisi gerekir.' });
+      if (!adminDb) return res.status(503).json({ error: 'Görev veritabanı kullanılamıyor.' });
+      const parsed = validateAgentTaskInput(req.body);
+      if (!parsed.valid) return res.status(400).json({ error: parsed.error });
+      const id = randomUUID();
+      const now = admin.firestore.Timestamp.now();
+      const task = { ...parsed.value, dependencies: parsed.value.dependencies ?? [], id, ownerUid: user.uid,
+        status: 'PENDING', approved: parsed.value.risk === 'low' || parsed.value.risk === 'medium', createdAt: now, updatedAt: now };
+      await adminDb.collection('agentTasks').doc(id).create(task);
+      return res.status(201).json({ taskId: id, status: task.status, agentId: task.agentId });
+    } catch (error) { console.error("Agent task create failed:", error); return res.status(500).json({ error: "Görev oluşturulamadı." }); }
+  });
+
+  app.post("/api/agents/tasks/:taskId/approve", authenticate, async (req, res) => {
+    try {
+      const user = (req as express.Request & { user?: admin.auth.DecodedIdToken }).user;
+      if (!user || !(await isAgentOperator(user))) return res.status(403).json({ error: 'Yönetici yetkisi gerekir.' });
+      if (!adminDb) return res.status(503).json({ error: 'Görev veritabanı kullanılamıyor.' });
+      const ref = adminDb.collection('agentTasks').doc(req.params.taskId);
+      const snap = await ref.get();
+      if (!snap.exists) return res.status(404).json({ error: 'Görev bulunamadı.' });
+      if (snap.data()?.status !== 'PENDING') return res.status(409).json({ error: 'Yalnızca bekleyen görevler onaylanabilir.' });
+      await ref.update({ approved: true, approvedBy: user.uid, approvedAt: admin.firestore.FieldValue.serverTimestamp(), updatedAt: admin.firestore.FieldValue.serverTimestamp() });
+      return res.json({ taskId: ref.id, approved: true });
+    } catch (error) { console.error("Agent task approval failed:", error); return res.status(500).json({ error: "Onay kaydedilemedi." }); }
+  });
+
+  app.get("/api/agents/tasks/:taskId", authenticate, async (req, res) => {
+    try {
+      const user = (req as express.Request & { user?: admin.auth.DecodedIdToken }).user;
+      if (!user || !adminDb) return res.status(503).json({ error: 'Görev servisi kullanılamıyor.' });
+      const ref = adminDb.collection('agentTasks').doc(req.params.taskId);
+      const snap = await ref.get();
+      if (!snap.exists) return res.status(404).json({ error: 'Görev bulunamadı.' });
+      const data = snap.data()!;
+      if (data.ownerUid !== user.uid && !(await isAgentOperator(user))) return res.status(403).json({ error: 'Erişim reddedildi.' });
+      const outputs = await ref.collection('outputs').orderBy('createdAt', 'asc').get();
+      return res.json({ task: data, outputs: outputs.docs.map((doc) => ({ id: doc.id, ...doc.data() })) });
+    } catch (error) { console.error("Agent task read failed:", error); return res.status(500).json({ error: "Görev okunamadı." }); }
+  });
+
+  app.post("/api/agents/tasks/:taskId/run", authenticate, async (req, res) => {
+    if (!adminDb) return res.status(503).json({ error: 'Görev veritabanı kullanılamıyor.' });
+    const user = (req as express.Request & { user?: admin.auth.DecodedIdToken }).user;
+    if (!user) return res.status(401).json({ error: 'Yetkisiz erişim.' });
+    const ref = adminDb.collection('agentTasks').doc(req.params.taskId);
+    let taskData: FirebaseFirestore.DocumentData | undefined;
+    try {
+      await adminDb.runTransaction(async (tx) => {
+        const snap = await tx.get(ref);
+        if (!snap.exists) throw Object.assign(new Error('NOT_FOUND'), { code: 'NOT_FOUND' });
+        const data = snap.data()!;
+        const operator = await isAgentOperator(user);
+        if (data.ownerUid !== user.uid && !operator) throw Object.assign(new Error('FORBIDDEN'), { code: 'FORBIDDEN' });
+        if (data.status !== 'PENDING') throw Object.assign(new Error('NOT_PENDING'), { code: 'NOT_PENDING' });
+        if (data.approved !== true) throw Object.assign(new Error('APPROVAL_REQUIRED'), { code: 'APPROVAL_REQUIRED' });
+        tx.update(ref, { status: 'IN_PROGRESS', startedAt: admin.firestore.FieldValue.serverTimestamp(), updatedAt: admin.firestore.FieldValue.serverTimestamp() });
+        taskData = data;
+      });
+    } catch (error) {
+      const code = (error as { code?: string }).code;
+      if (code === 'NOT_FOUND') return res.status(404).json({ error: 'Görev bulunamadı.' });
+      if (code === 'FORBIDDEN') return res.status(403).json({ error: 'Erişim reddedildi.' });
+      if (code === 'APPROVAL_REQUIRED') return res.status(403).json({ error: 'İnsan onayı gerekiyor.' });
+      if (code === 'NOT_PENDING') return res.status(409).json({ error: 'Görev daha önce başlatılmış veya beklemede değil.' });
+      console.error("Agent task claim failed:", error); return res.status(500).json({ error: "Görev başlatılamadı." });
+    }
+    try {
+      const apiKey = process.env.GEMINI_API_KEY;
+      if (!apiKey) throw new Error('GEMINI_API_KEY is not configured.');
+      const definition = getAgentDefinition(String(taskData!.agentId));
+      if (!definition) throw new Error('Unknown agent in stored task.');
+      const instruction = await loadAgentInstruction(definition.id);
+      const result = await runSpecialistAgent(apiKey, process.env.AGENT_GEMINI_MODEL || MODEL_NAME, instruction, {
+        agentId: definition.id, taskTitle: String(taskData!.title), taskScope: String(taskData!.scope),
+        acceptanceCriteria: Array.isArray(taskData!.acceptanceCriteria) ? taskData!.acceptanceCriteria : [],
+        repositoryEvidence: 'No repository files were supplied to this bounded run.',
+      });
+      const outputRef = ref.collection('outputs').doc(randomUUID());
+      await outputRef.create({ agentId: result.agentId, model: result.model, text: result.text,
+        createdAt: admin.firestore.FieldValue.serverTimestamp(), createdBy: user.uid });
+      await ref.update({ status: 'IN_REVIEW', completedAt: admin.firestore.FieldValue.serverTimestamp(), updatedAt: admin.firestore.FieldValue.serverTimestamp(), lastOutputId: outputRef.id });
+      return res.json({ taskId: ref.id, status: 'IN_REVIEW', outputId: outputRef.id, agentId: result.agentId, model: result.model, text: result.text });
+    } catch (error) {
+      console.error("Agent execution failed:", error);
+      await ref.update({ status: 'FAILED', failureCode: 'AGENT_EXECUTION_FAILED', updatedAt: admin.firestore.FieldValue.serverTimestamp() });
+      return res.status(502).json({ error: 'Uzman ajan çalıştırılamadı; görev FAILED durumuna alındı.' });
+    }
+  });
   app.post("/api/chat", authenticate, async (req, res) => {
     try {
       const ai = getAIClient();
