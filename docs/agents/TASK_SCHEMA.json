@@ -1,0 +1,53 @@
+{
+  "schemaVersion": "1.0.0",
+  "statuses": [
+    "PENDING",
+    "IN_PROGRESS",
+    "BLOCKED",
+    "IN_REVIEW",
+    "TESTING",
+    "PASSED",
+    "FAILED",
+    "COMPLETED"
+  ],
+  "risks": [
+    "low",
+    "medium",
+    "high",
+    "critical"
+  ],
+  "agentIds": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15"
+  ],
+  "requiredFields": [
+    "id",
+    "agentId",
+    "title",
+    "scope",
+    "acceptanceCriteria",
+    "dependencies",
+    "status",
+    "risk",
+    "createdAt",
+    "updatedAt"
+  ],
+  "approvalRules": {
+    "highRiskRequiresIndependentReview": true,
+    "productionActionRequiresHumanApproval": true,
+    "agentsCannotSelfApprove": true
+  }
+}
