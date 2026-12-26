@@ -1,0 +1,371 @@
+{
+  "entities": {
+    "User": {
+      "title": "User Profile",
+      "description": "Information about the registered user.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string" },
+        "email": { "type": "string" },
+        "displayName": { "type": "string" },
+        "role": { "type": "string", "enum": ["pet_sahibi", "veteriner", "pet_shop", "kuafor", "admin", "eczane"] },
+        "isAdmin": { "type": "boolean" },
+        "clinicName": { "type": "string" },
+        "clinicAddress": { "type": "string" },
+        "clinicPhone": { "type": "string" },
+        "workingHours": { "type": "string" },
+        "specializations": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "lastLogin": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "role"]
+    },
+    "AdminLog": {
+      "title": "Admin Activity Log",
+      "description": "Logs of admin actions.",
+      "type": "object",
+      "properties": {
+        "adminId": { "type": "string" },
+        "action": { "type": "string" },
+        "timestamp": { "type": "string", "format": "date-time" }
+      }
+    },
+    "Pet": {
+      "title": "Pet",
+      "description": "An animal belonging to a user.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string" },
+        "type": { "type": "string", "enum": ["Kedi", "Köpek", "Kuş", "Tavşan", "Hamster", "Balık", "Diğer"] },
+        "breed": { "type": "string" },
+        "ageYears": { "type": "number" },
+        "weight": { "type": "number" },
+        "isNeutered": { "type": "boolean" },
+        "gender": { "type": "string", "enum": ["Erkek", "Dişi"] },
+        "healthHistory": { "type": "string" },
+        "allergies": { "type": "string" },
+        "vaccinations": { "type": "string" }
+      },
+      "required": ["name", "type", "breed"]
+    },
+    "ChatSession": {
+      "title": "Chat Session",
+      "description": "A conversation between a user and the AI.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "mode": { "type": "string", "enum": ["triage", "nutrition"] },
+        "role": { "type": "string" },
+        "petProfile": { "type": "object" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "mode", "createdAt"]
+    },
+    "ChatMessage": {
+      "title": "Chat Message",
+      "description": "An individual message in a chat session.",
+      "type": "object",
+      "properties": {
+        "sessionId": { "type": "string" },
+        "role": { "type": "string", "enum": ["user", "assistant"] },
+        "content": { "type": "string" },
+        "image": { "type": "string" },
+        "feedback": { "type": "string", "enum": ["positive", "negative"] },
+        "timestamp": { "type": "string", "format": "date-time" }
+      },
+      "required": ["sessionId", "role", "content", "timestamp"]
+    },
+    "Consultation": {
+      "title": "Consultation",
+      "description": "A shared triage or appointment request.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "petName": { "type": "string" },
+        "petType": { "type": "string" },
+        "urgency": { "type": "string" },
+        "issue": { "type": "string" },
+        "status": { "type": "string", "enum": ["Açık", "İncelendi", "Tamamlandı"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      }
+    },
+    "ChatRoom": {
+      "title": "ChatRoom",
+      "description": "Metadata for a direct chat session between owner and clinic.",
+      "type": "object",
+      "properties": {
+        "participants": { "type": "array" },
+        "lastMessage": { "type": "string" },
+        "updatedAt": { "type": "string", "format": "date-time" },
+        "petOwnerId": { "type": "string" },
+        "clinicId": { "type": "string" },
+        "clinicName": { "type": "string" }
+      }
+    },
+    "GroomingAppointment": {
+      "title": "Grooming Appointment",
+      "description": "Scheduled grooming appointment.",
+      "type": "object",
+      "properties": {
+        "clinicId": { "type": "string" },
+        "userId": { "type": "string" },
+        "name": { "type": "string" },
+        "breed": { "type": "string" },
+        "service": { "type": "string" },
+        "time": { "type": "string" },
+        "status": { "type": "string", "enum": ["Beklemede", "Devam Ediyor", "Tamamlandı", "İptal Edildi"] },
+        "notes": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      }
+    },
+    "GroomingLookbook": {
+      "title": "Grooming Lookbook Style",
+      "description": "A style entry in a groomer's portfolio.",
+      "type": "object",
+      "properties": {
+        "clinicId": { "type": "string" },
+        "name": { "type": "string" },
+        "breed": { "type": "string" },
+        "difficulty": { "type": "string" },
+        "time": { "type": "string" },
+        "image": { "type": "string" },
+        "notes": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      }
+    },
+    "GroomingService": {
+      "title": "Grooming Service",
+      "description": "A service offered by a groomer.",
+      "type": "object",
+      "properties": {
+        "clinicId": { "type": "string" },
+        "name": { "type": "string" },
+        "price": { "type": "number" },
+        "duration": { "type": "string" },
+        "description": { "type": "string" }
+      }
+    },
+    "GroomingStaff": {
+      "title": "Grooming Staff",
+      "description": "Information about a staff member at a grooming clinic.",
+      "type": "object",
+      "properties": {
+        "clinicId": { "type": "string" },
+        "name": { "type": "string" },
+        "role": { "type": "string" },
+        "avatar": { "type": "string" },
+        "specialties": { "type": "array" },
+        "isActive": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      }
+    },
+    "GroomingStaffSchedule": {
+      "title": "Grooming Staff Schedule",
+      "description": "Working hours and off days for grooming staff.",
+      "type": "object",
+      "properties": {
+        "staffId": { "type": "string" },
+        "day": { "type": "string", "enum": ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"] },
+        "startTime": { "type": "string" },
+        "endTime": { "type": "string" },
+        "isOffDay": { "type": "boolean" }
+      }
+    },
+    "ClinicAccounting": {
+      "title": "Clinic Accounting",
+      "description": "Financial transactions for a clinic.",
+      "type": "object",
+      "properties": {
+        "clinicId": { "type": "string" },
+        "amount": { "type": "number" },
+        "type": { "type": "string", "enum": ["income", "expense"] },
+        "status": { "type": "string", "enum": ["paid", "pending"] },
+        "description": { "type": "string" },
+        "client": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["clinicId", "amount", "type", "createdAt"]
+    },
+    "ClinicTarbilLog": {
+      "title": "Clinic Tarbil Log",
+      "description": "Ministry synchronization logs.",
+      "type": "object",
+      "properties": {
+        "clinicId": { "type": "string" },
+        "name": { "type": "string" },
+        "type": { "type": "string" },
+        "status": { "type": "string", "enum": ["synced", "pending"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["clinicId", "name", "type", "status", "createdAt"]
+    },
+    "ClinicStaffMember": {
+      "title": "Clinic Staff Member",
+      "description": "A staff member of a veterinary clinic.",
+      "type": "object",
+      "properties": {
+        "clinicId": { "type": "string" },
+        "name": { "type": "string" },
+        "role": { "type": "string" },
+        "status": { "type": "string" },
+        "patients": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["clinicId", "name", "role"]
+    },
+    "ClinicTriageRequest": {
+      "title": "Clinic Triage Request",
+      "description": "An emergency triage request sent to a clinic.",
+      "type": "object",
+      "properties": {
+        "clinicId": { "type": "string" },
+        "petName": { "type": "string" },
+        "petType": { "type": "string" },
+        "urgency": { "type": "string" },
+        "issue": { "type": "string" },
+        "status": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["clinicId", "petName", "urgency"]
+    },
+    "Appointment": {
+      "title": "Appointment",
+      "description": "A scheduled veterinary appointment.",
+      "type": "object",
+      "properties": {
+        "clinicId": { "type": "string" },
+        "petOwnerId": { "type": "string" },
+        "petName": { "type": "string" },
+        "date": { "type": "string", "format": "date-time" },
+        "time": { "type": "string" },
+        "reason": { "type": "string" },
+        "status": { "type": "string" }
+      },
+      "required": ["clinicId", "date", "time"]
+    },
+    "PharmacyInventory": {
+      "title": "Pharmacy Inventory Item",
+      "description": "Medication and stock item managed by a pharmacy.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "name": { "type": "string" },
+        "group": { "type": "string" },
+        "stock": { "type": "number" },
+        "price": { "type": "number" },
+        "barcode": { "type": "string" },
+        "expiryDate": { "type": "string" }
+      },
+      "required": ["userId", "name", "group", "stock", "price"]
+    },
+    "PetShopInventory": {
+      "title": "Pet Shop Inventory Item",
+      "description": "Product listed in a pet shop inventory.",
+      "type": "object",
+      "properties": {
+        "petShopId": { "type": "string" },
+        "name": { "type": "string" },
+        "brand": { "type": "string" },
+        "price": { "type": "number" },
+        "stock": { "type": "number" },
+        "quantity": { "type": "number" }
+      },
+      "required": ["petShopId", "name"]
+    },
+    "PatientNote": {
+      "title": "Patient Note",
+      "description": "Clinical note attached to a pet profile.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "petId": { "type": "string" },
+        "content": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "petId", "content"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": "User",
+      "description": "Stores user profile and role information."
+    },
+    "/users/{userId}/pets/{petId}": {
+      "schema": "Pet",
+      "description": "Stores profile of a user's pet."
+    },
+    "/chats/{sessionId}": {
+      "schema": "ChatSession",
+      "description": "Stores conversation metadata."
+    },
+    "/chats/{sessionId}/messages/{messageId}": {
+      "schema": "ChatMessage",
+      "description": "Stores historical messages for a session."
+    },
+    "/consultations/{id}": {
+      "schema": "Consultation",
+      "description": "Stores shared consultation requests for clinics."
+    },
+    "/appointments/{id}": {
+      "schema": "Appointment",
+      "description": "Stores scheduled appointments."
+    },
+    "/clinic_triage/{id}": {
+      "schema": "ClinicTriageRequest",
+      "description": "Stores emergency triage requests for clinics."
+    },
+    "/direct_chats/{chatId}": {
+      "schema": "ChatRoom",
+      "description": "Stores metadata for a 1:1 chat between owner and clinic."
+    },
+    "/direct_chats/{chatId}/messages/{msgId}": {
+      "schema": "ChatMessage",
+      "description": "Real-time messages in a specific chat."
+    },
+    "/grooming_appointments/{appointmentId}": {
+      "schema": "GroomingAppointment",
+      "description": "Booked grooming sessions for clinics."
+    },
+    "/grooming_lookbook/{lookbookId}": {
+      "schema": "GroomingLookbook",
+      "description": "Catalog of grooming styles offered by a clinic."
+    },
+    "/grooming_services/{serviceId}": {
+      "schema": "GroomingService",
+      "description": "List of services and prices for a groomer."
+    },
+    "/grooming_staff/{staffId}": {
+      "schema": "GroomingStaff",
+      "description": "Information about staff members at a grooming clinic."
+    },
+    "/grooming_staff_schedule/{scheduleId}": {
+      "schema": "GroomingStaffSchedule",
+      "description": "Working schedule for grooming staff."
+    },
+    "/clinic_accounting/{id}": {
+      "schema": "ClinicAccounting",
+      "description": "Financial records for veterinary clinics."
+    },
+    "/clinic_tarbil_logs/{id}": {
+      "schema": "ClinicTarbilLog",
+      "description": "Ministry sync records for veterinary clinics."
+    },
+    "/clinic_staff/{id}": {
+      "schema": "ClinicStaffMember",
+      "description": "Staff roster for veterinary clinics."
+    },
+    "/pharmacy_inventory/{itemId}": {
+      "schema": "PharmacyInventory",
+      "description": "Medication stock records for pharmacy accounts."
+    },
+    "/pet_shop_inventory/{itemId}": {
+      "schema": "PetShopInventory",
+      "description": "Product stock records for pet shop accounts."
+    },
+    "/patient_notes/{noteId}": {
+      "schema": "PatientNote",
+      "description": "Private clinical notes for pets."
+    }
+  }
+}

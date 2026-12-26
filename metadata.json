@@ -1,0 +1,17 @@
+{
+  "name": "PatiSağlık AI",
+  "description": "Veterinary clinical management system with modular AI-powered diagnostics and a modern bento-grid dashboard for seamless workflow management.",
+  "requestFramePermissions": [
+    "camera",
+    "microphone",
+    "geolocation"
+  ],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API",
+    "Multimodal AI Analysis (Vision, Audio, Text)",
+    "Red-Alarm Emergency Triage",
+    "Veterinary Diagnostic Support",
+    "Turkish Market Specific Nutrition & Price Analysis",
+    "Smart Cross-Module Routing"
+  ]
+}

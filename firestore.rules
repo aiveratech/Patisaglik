@@ -1,0 +1,411 @@
+/**
+ * @license
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // 0. Global Safety Net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Global Helpers
+    function isAuth() { return request.auth != null; }
+    function isVerified() { return isAuth() && request.auth.token.email_verified == true; }
+    function incoming() { return request.resource.data; }
+    function existing() { return resource.data; }
+    function isOwner(uid) { return isAuth() && request.auth.uid == uid; }
+    function isAdmin() {
+      return isAuth() && (
+        request.auth.token.admin == true ||
+        (request.auth.token.email == "aiverateknolojias@gmail.com" && request.auth.token.email_verified == true) ||
+        (exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+         get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin')
+      );
+    }
+    function isVet() {
+      return isAuth() &&
+        exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'veteriner';
+    }
+
+    // AI Chat Sessions
+    match /chats/{sessionId} {
+      allow read: if isAuth() && (resource == null || resource.data.userId == request.auth.uid || isAdmin());
+      allow create: if isAuth() && incoming().userId == request.auth.uid;
+      allow update: if isAuth() && (resource.data.userId == request.auth.uid || isAdmin());
+      allow delete: if isAdmin();
+
+      match /messages/{messageId} {
+        allow read: if isAuth() && (
+          get(/databases/$(database)/documents/chats/$(sessionId)).data.userId == request.auth.uid || isAdmin()
+        );
+        allow create: if isAuth() && (
+          get(/databases/$(database)/documents/chats/$(sessionId)).data.userId == request.auth.uid || isAdmin()
+        );
+      }
+    }
+
+    // Lost & Found
+    match /lost_found_posts/{postId} {
+      function isValidPost(data) {
+        return (data.userId == request.auth.uid || isAdmin()) &&
+               data.petDescription is string && data.petDescription.size() <= 1000 &&
+               data.city is string && data.city.size() <= 100 &&
+               data.district is string && data.district.size() <= 100 &&
+               data.contactNumber is string && data.contactNumber.size() <= 50 &&
+               (!data.keys().hasAll(['imageUrl']) || data.imageUrl is string);
+      }
+      allow read: if isAuth();
+      allow create: if isAuth() && isValidPost(incoming());
+      allow update: if isAuth() && (isOwner(existing().userId) || isAdmin()) && isValidPost(incoming());
+      allow delete: if isAuth() && (isOwner(existing().userId) || isAdmin());
+    }
+
+    // Pharmacy Inventory
+    match /pharmacy_inventory/{itemId} {
+      function isValidItem(data) {
+        return (data.userId == request.auth.uid || isAdmin()) &&
+               data.name is string && data.name.size() <= 200 &&
+               data.stock is number &&
+               data.price is number &&
+               data.group is string && data.group.size() <= 100;
+      }
+      allow read: if isAuth() && (resource == null || resource.data.userId == request.auth.uid || isAdmin());
+      allow create: if isAuth() && isValidItem(incoming());
+      allow update: if isAuth() && (existing().userId == request.auth.uid || isAdmin()) && isValidItem(incoming());
+      allow delete: if isAuth() && (existing().userId == request.auth.uid || isAdmin());
+    }
+
+    // Adoption
+    match /adoption_posts/{postId} {
+      function isValidAdoption(data) {
+        return (data.userId == request.auth.uid || isAdmin()) &&
+               data.petName is string && data.petName.size() <= 100 &&
+               data.description is string && data.description.size() <= 2000 &&
+               data.city is string && data.city.size() <= 100 &&
+               data.district is string && data.district.size() <= 100;
+      }
+      allow read: if isAuth();
+      allow create: if isAuth() && isValidAdoption(incoming());
+      allow update: if isAuth() && (isOwner(existing().userId) || isAdmin()) && isValidAdoption(incoming());
+      allow delete: if isAuth() && (isOwner(existing().userId) || isAdmin());
+    }
+
+    // Users & Profiles
+    match /users/{uid} {
+      function isValidUser(data) {
+        return data.role in ['pet_sahibi', 'veteriner', 'pet_shop', 'kuafor', 'eczane', 'admin'] &&
+               data.email is string && data.email.size() <= 320 &&
+               (!data.keys().hasAny(['displayName']) || data.displayName == null || (data.displayName is string && data.displayName.size() <= 200)) &&
+               (!data.keys().hasAny(['plan']) || data.plan in ['free', 'pro', 'clinic', 'enterprise']) &&
+               (!data.keys().hasAny(['verified']) || data.verified is bool) &&
+               (!data.keys().hasAny(['suspended']) || data.suspended is bool);
+      }
+      function isSafeSelfCreate(data) {
+        return data.role != 'admin' &&
+               (!data.keys().hasAny(['plan']) || data.plan == 'free') &&
+               !data.keys().hasAny(['planExpiresAt']) &&
+               (!data.keys().hasAny(['verified']) || data.verified == false) &&
+               (!data.keys().hasAny(['suspended']) || data.suspended == false);
+      }
+      function isSafeSelfUpdate() {
+        let changed = incoming().diff(existing()).affectedKeys();
+        let roleOk = !existing().keys().hasAny(['role'])
+          ? incoming().role != 'admin'
+          : incoming().role == existing().role;
+        let planOk = !changed.hasAny(['plan']) || (!existing().keys().hasAny(['plan']) && incoming().plan == 'free');
+        let verifiedOk = !changed.hasAny(['verified']) || (!existing().keys().hasAny(['verified']) && incoming().verified == false);
+        let suspendedOk = !changed.hasAny(['suspended']) || (!existing().keys().hasAny(['suspended']) && incoming().suspended == false);
+        let createdAtOk = !changed.hasAny(['createdAt']) || !existing().keys().hasAny(['createdAt']);
+        let uidOk = !changed.hasAny(['uid']) || incoming().uid == uid;
+        return roleOk && planOk && verifiedOk && suspendedOk && createdAtOk && uidOk && !changed.hasAny(['planExpiresAt']);
+      }
+
+      allow get: if isAuth() && (
+        isOwner(uid) ||
+        isAdmin() ||
+        resource == null ||
+        resource.data.role in ['veteriner', 'pet_shop', 'kuafor', 'eczane']
+      );
+      allow list: if isAuth() && (isAdmin() || (resource.data.role in ['veteriner', 'pet_shop', 'kuafor', 'eczane']));
+      allow create: if isAuth() && isOwner(uid) && isValidUser(incoming()) && (isAdmin() || isSafeSelfCreate(incoming()));
+      allow update: if isAuth() && isValidUser(incoming()) && (
+        isAdmin() || (isOwner(uid) && isSafeSelfUpdate())
+      );
+      allow delete: if isAdmin();
+
+      // Usage counters are managed server-side (Admin SDK) to prevent quota resets
+      match /usage/{dateId} {
+        allow read: if isAuth() && (isOwner(uid) || isAdmin());
+        allow write: if isAdmin();
+      }
+
+      // Nested resources (Pets, Stock, History, Notification Prefs, etc.)
+      match /{subcollection}/{docPath=**} {
+        allow read, write: if subcollection != 'usage' && isAuth() && (isOwner(uid) || isAdmin());
+      }
+    }
+
+    // Clinical Analysis
+    match /clinical_analyses/{docId} {
+      allow read: if isAuth() && (resource == null || resource.data.userId == request.auth.uid || isAdmin());
+      allow create: if isAuth() && incoming().userId == request.auth.uid;
+      allow update, delete: if isAuth() && (resource.data.userId == request.auth.uid || isAdmin());
+    }
+
+    // Appointments
+    match /appointments/{apptId} {
+      function ownerSafeUpdate() {
+        let changed = incoming().diff(existing()).affectedKeys();
+        let ownershipUnchanged = !changed.hasAny(['petOwnerId', 'clinicId']);
+        let statusOk = !changed.hasAny(['status']) || incoming().status == 'cancelled';
+        return ownershipUnchanged && statusOk;
+      }
+      allow read: if isAuth() && (
+        resource == null ||
+        resource.data.petOwnerId == request.auth.uid ||
+        resource.data.clinicId == request.auth.uid ||
+        isAdmin()
+      );
+      allow create: if isAuth() && (incoming().petOwnerId == request.auth.uid || incoming().clinicId == request.auth.uid);
+      allow update: if isAuth() && (
+        resource.data.clinicId == request.auth.uid ||
+        isAdmin() ||
+        (resource.data.petOwnerId == request.auth.uid && ownerSafeUpdate())
+      );
+      allow delete: if isAuth() && (resource.data.clinicId == request.auth.uid || isAdmin());
+    }
+
+    // Patient Notes
+    match /patient_notes/{noteId} {
+      allow read: if isAuth() && (resource == null || resource.data.userId == request.auth.uid || isAdmin());
+      allow create: if isAuth() && incoming().userId == request.auth.uid;
+      allow update, delete: if isAuth() && (resource.data.userId == request.auth.uid || isAdmin());
+    }
+
+    // Direct Chats
+    match /direct_chats/{chatId} {
+      allow read: if isAuth() && (resource == null || request.auth.uid in resource.data.participants || isAdmin());
+      allow create: if isAuth() && (request.auth.uid in incoming().participants);
+      allow update: if isAuth() && (request.auth.uid in resource.data.participants || isAdmin());
+
+      match /messages/{messageId} {
+        allow read: if isAuth() && (
+          request.auth.uid in get(/databases/$(database)/documents/direct_chats/$(chatId)).data.participants || isAdmin()
+        );
+        allow create: if isAuth() &&
+          incoming().senderId == request.auth.uid &&
+          request.auth.uid in get(/databases/$(database)/documents/direct_chats/$(chatId)).data.participants;
+      }
+    }
+
+    // Vet Verification
+    match /vet_verification_queue/{docId} {
+      allow read: if isAdmin() || (isAuth() && (resource == null || resource.data.uid == request.auth.uid));
+      allow create: if isAuth() && incoming().uid == request.auth.uid;
+      allow update: if isAdmin();
+    }
+
+    // Landing Config
+    match /landing_config/{doc} {
+      allow read: if true;
+      allow write: if isAdmin();
+    }
+
+    // Grooming
+    match /grooming_appointments/{docId} {
+      function isValidGroomApt(data) {
+        return data.clinicId is string && data.clinicId.size() <= 128 &&
+               data.name is string && data.name.size() <= 100 &&
+               data.status in ["Beklemede", "Devam Ediyor", "Tamamlandı", "İptal Edildi"];
+      }
+      allow read: if isAuth() && (resource == null || resource.data.clinicId == request.auth.uid || resource.data.petOwnerId == request.auth.uid || isAdmin());
+      allow create: if isAuth() && isValidGroomApt(incoming()) && (incoming().clinicId == request.auth.uid || incoming().petOwnerId == request.auth.uid);
+      allow update: if isAuth() && (resource.data.clinicId == request.auth.uid || isAdmin()) && isValidGroomApt(incoming());
+      allow delete: if isAdmin();
+    }
+
+    match /grooming_lookbook/{docId} {
+      allow read: if true;
+      allow create: if isAuth() && (incoming().clinicId == request.auth.uid || isAdmin());
+      allow update: if isAuth() && (resource.data.clinicId == request.auth.uid || isAdmin());
+      allow delete: if isAuth() && (resource.data.clinicId == request.auth.uid || isAdmin());
+    }
+
+    match /grooming_services/{serviceId} {
+      function isValidService(data) {
+        return (data.clinicId == request.auth.uid || isAdmin()) &&
+               data.name is string && data.name.size() <= 200 &&
+               data.price is number;
+      }
+      allow read: if true;
+      allow create: if isAuth() && isValidService(incoming());
+      allow update: if isAuth() && (resource.data.clinicId == request.auth.uid || isAdmin()) && isValidService(incoming());
+      allow delete: if isAuth() && (resource.data.clinicId == request.auth.uid || isAdmin());
+    }
+
+    match /grooming_staff/{staffId} {
+      function isValidStaff(data) {
+        return (data.clinicId == request.auth.uid || isAdmin()) &&
+               data.name is string && data.name.size() <= 200 &&
+               data.role is string && data.role.size() <= 100 &&
+               data.specialties is list;
+      }
+      allow read: if true;
+      allow create: if isAuth() && isValidStaff(incoming());
+      allow update: if isAuth() && (resource.data.clinicId == request.auth.uid || isAdmin()) && isValidStaff(incoming());
+      allow delete: if isAuth() && (resource.data.clinicId == request.auth.uid || isAdmin());
+    }
+
+    match /grooming_staff_schedule/{scheduleId} {
+      allow read: if true;
+      allow create: if isAuth() && (incoming().clinicId == request.auth.uid || isAdmin());
+      allow update: if isAuth() && (resource.data.clinicId == request.auth.uid || isAdmin());
+      allow delete: if isAuth() && (resource.data.clinicId == request.auth.uid || isAdmin());
+    }
+
+    // Consultations
+    match /consultations/{docId} {
+      allow read: if isAuth() && (
+        resource == null ||
+        resource.data.clinicId == request.auth.uid ||
+        resource.data.petOwnerId == request.auth.uid ||
+        (resource.data.status == 'open' && isVet()) ||
+        isAdmin()
+      );
+      allow create: if isAuth() && (
+        incoming().petOwnerId == request.auth.uid ||
+        incoming().clinicId == request.auth.uid
+      );
+      allow update: if isAuth() && (
+        isAdmin() ||
+        (
+          (resource.data.clinicId == request.auth.uid || resource.data.petOwnerId == request.auth.uid) &&
+          !incoming().diff(existing()).affectedKeys().hasAny(['petOwnerId', 'clinicId'])
+        )
+      );
+    }
+
+    // Scheduled notifications
+    match /scheduled_notifications/{docId} {
+      allow read: if isAdmin();
+      allow create: if isAuth() && incoming().ownerId == request.auth.uid;
+      allow update: if isAdmin();
+    }
+
+    // Payments, Cancellations & Abuse Reports (Admin SDK write-only)
+    match /payments/{docId} {
+      allow read: if isAdmin() || (isAuth() && (resource == null || resource.data.uid == request.auth.uid));
+      allow write: if false;
+    }
+
+    match /cancellations/{docId} {
+      allow read: if isAdmin();
+      allow write: if false;
+    }
+
+    match /abuse_reports/{docId} {
+      allow read: if isAdmin();
+      allow write: if false;
+    }
+
+    // Clinic Inventory & Operations
+    match /clinic_inventory/{itemId} {
+      function isValidInventory(data) {
+        return (data.clinicId == request.auth.uid || isAdmin()) &&
+               data.name is string && data.name.size() <= 200 &&
+               data.category is string && data.category.size() <= 100 &&
+               data.quantity is number;
+      }
+      allow get: if isAuth() && (resource == null || resource.data.clinicId == request.auth.uid || isAdmin());
+      allow list: if isAuth() && (resource.data.clinicId == request.auth.uid || isAdmin());
+      allow create: if isAuth() && isValidInventory(incoming());
+      allow update: if isAuth() && (resource.data.clinicId == request.auth.uid || isAdmin()) && isValidInventory(incoming());
+      allow delete: if isAuth() && (resource.data.clinicId == request.auth.uid || isAdmin());
+    }
+
+    match /clinic_accounting/{id} {
+      function isValidAccounting(data) {
+        return (data.clinicId == request.auth.uid || isAdmin()) &&
+               data.amount is number &&
+               data.type in ['income', 'expense'] &&
+               data.createdAt is timestamp;
+      }
+      allow read: if isAuth() && (resource == null || resource.data.clinicId == request.auth.uid || isAdmin());
+      allow create: if isAuth() && isValidAccounting(incoming());
+      allow update: if isAuth() && (resource.data.clinicId == request.auth.uid || isAdmin()) && isValidAccounting(incoming());
+      allow delete: if isAdmin();
+    }
+
+    match /clinic_triage/{id} {
+      allow read: if isAuth() && (resource == null || resource.data.clinicId == request.auth.uid || isAdmin());
+      allow create: if isAuth() && (incoming().clinicId == request.auth.uid || isAdmin());
+      allow update: if isAuth() && (resource.data.clinicId == request.auth.uid || isAdmin());
+      allow delete: if isAuth() && (resource.data.clinicId == request.auth.uid || isAdmin());
+    }
+
+    match /clinic_tarbil_logs/{id} {
+      function isValidTarbil(data) {
+        return (data.clinicId == request.auth.uid || isAdmin()) &&
+               (data.keys().hasAll(['name']) || data.keys().hasAll(['message'])) &&
+               data.createdAt is timestamp;
+      }
+      allow read: if isAuth() && (resource == null || resource.data.clinicId == request.auth.uid || isAdmin());
+      allow create: if isAuth() && isValidTarbil(incoming());
+      allow update: if isAuth() && (resource.data.clinicId == request.auth.uid || isAdmin()) && isValidTarbil(incoming());
+      allow delete: if isAdmin();
+    }
+
+    match /clinic_staff/{id} {
+      function isValidClinicStaff(data) {
+        return (data.clinicId == request.auth.uid || isAdmin()) &&
+               data.name is string && data.name.size() <= 200 &&
+               data.role is string && data.role.size() <= 100;
+      }
+      allow read: if isAuth() && (resource == null || resource.data.clinicId == request.auth.uid || isAdmin());
+      allow create: if isAuth() && isValidClinicStaff(incoming());
+      allow update: if isAuth() && (resource.data.clinicId == request.auth.uid || isAdmin()) && isValidClinicStaff(incoming());
+      allow delete: if isAuth() && (resource.data.clinicId == request.auth.uid || isAdmin());
+    }
+
+    match /pet_shop_inventory/{itemId} {
+      function isValidPetShopStock(data) {
+        return (data.petShopId == request.auth.uid || isAdmin()) &&
+               data.name is string && data.name.size() <= 200 &&
+               (!data.keys().hasAny(['price']) || data.price is number || data.price is string) &&
+               (
+                 (data.keys().hasAny(['stock']) && (data.stock is number || data.stock is string)) ||
+                 (data.keys().hasAny(['quantity']) && (data.quantity is number || data.quantity is string))
+               );
+      }
+      allow get: if isAuth();
+      allow list: if isAuth();
+      allow create: if isAuth() && isValidPetShopStock(incoming());
+      allow update: if isAuth() && (resource.data.petShopId == request.auth.uid || isAdmin()) && isValidPetShopStock(incoming());
+      allow delete: if isAuth() && (resource.data.petShopId == request.auth.uid || isAdmin());
+    }
+
+    // Error logs & Analytics (Requires Auth + basic size bounds)
+    match /errors/{errorId} {
+      allow create: if isAuth() &&
+        incoming().keys().size() <= 12 &&
+        incoming().message is string && incoming().message.size() <= 2000;
+      allow read: if isAdmin();
+    }
+    match /admin_logs/{logId} {
+      allow read: if isAdmin();
+      allow create: if isAdmin();
+    }
+    match /analytics_events/{eventId} {
+      allow create: if isAuth() && incoming().keys().size() <= 15;
+      allow read: if isAdmin();
+    }
+    match /announcements/{docId} {
+      allow read: if isAuth();
+      allow write: if isAdmin();
+    }
+  }
+}
