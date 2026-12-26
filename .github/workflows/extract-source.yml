@@ -22,9 +22,20 @@ jobs:
       - name: Validate archive
         shell: bash
         run: |
+          set -euo pipefail
           test -f patisaglik-ai-release-ready.zip
-          if unzip -Z1 patisaglik-ai-release-ready.zip | grep -E '(^|/)(\.env($|\.)|service-account[^/]*\.json$|.*credentials.*\.json$|id_rsa$|id_ed25519$)'; then
-            echo "::error::Potential secret file found in archive"
+          suspicious="$(unzip -Z1 patisaglik-ai-release-ready.zip | awk '
+            {
+              n=$0
+              sub(/^.*\//, "", n)
+              if (n == ".env" || (n ~ /^\.env\./ && n != ".env.example") ||
+                  n ~ /^service-account.*\.json$/ || n ~ /credentials.*\.json$/ ||
+                  n == "id_rsa" || n == "id_ed25519") print $0
+            }'
+          )"
+          if [ -n "$suspicious" ]; then
+            echo "::error::Potential secret file found:"
+            printf '%s\n' "$suspicious"
             exit 1
           fi
           mkdir -p extracted
@@ -37,6 +48,7 @@ jobs:
       - name: Publish source files
         shell: bash
         run: |
+          set -euo pipefail
           shopt -s dotglob
           cp -a extracted/. .
           rm -rf extracted
