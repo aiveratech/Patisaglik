@@ -18,7 +18,6 @@ export interface AgentRunResult {
 const MAX_TEXT = 18_000;
 const MAX_EVIDENCE = 24_000;
 const MAX_OUTPUT_TOKENS = 2_048;
-const TIMEOUT_MS = 45_000;
 
 function bounded(value: string, max: number): string {
   return value.slice(0, max);
@@ -65,11 +64,9 @@ export async function runSpecialistAgent(
     "Return: summary, confirmed findings, hypotheses, risks, recommended next steps, and evidence still needed.",
   ].join("\n");
 
-  const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), TIMEOUT_MS);
-  try {
-    const response = await client.interactions.create({
+  const response = await client.interactions.create({
       model,
+      stream: false,
       input: prompt,
       system_instruction: "You are a cautious software engineering specialist. Never claim actions you did not perform. Preserve clinical, security, privacy, and payment safety.",
       store: false,
@@ -82,7 +79,4 @@ export async function runSpecialistAgent(
       .trim();
     if (!text) throw new Error("Gemini returned an empty specialist report.");
     return { agentId: request.agentId, text, model };
-  } finally {
-    clearTimeout(timeout);
-  }
 }
