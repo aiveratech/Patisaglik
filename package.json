@@ -9,7 +9,8 @@
     "start": "node dist/server.cjs",
     "clean": "rm -rf dist",
     "lint": "tsc --noEmit",
-    "test:agents": "tsx --test tests/agents/*.test.ts"
+    "test:agents": "tsx --test tests/agents/*.test.ts",
+    "lint:agents": "tsc --noEmit -p tsconfig.agents.json"
   },
   "dependencies": {
     "@google/genai": "^1.51.0",
