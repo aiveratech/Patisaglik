@@ -36,5 +36,8 @@ jobs:
       - name: TypeScript validation
         run: npm run lint
 
+      - name: Agent foundation tests
+        run: npm run test:agents
+
       - name: Production build
         run: npm run build
