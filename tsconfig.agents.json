@@ -1,0 +1,9 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "noEmit": true,
+    "types": ["node"]
+  },
+  "include": ["src/agents/**/*.ts", "tests/agents/**/*.ts"],
+  "exclude": ["node_modules", "dist", "functions"]
+}
