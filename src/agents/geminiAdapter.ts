@@ -75,7 +75,11 @@ export async function runSpecialistAgent(
       store: false,
       generation_config: { max_output_tokens: MAX_OUTPUT_TOKENS },
     } as Parameters<typeof client.interactions.create>[0]);
-    const text = response.output_text?.trim() ?? "";
+    const text = (response.outputs ?? [])
+      .filter((output) => output.type === "text")
+      .map((output) => output.text)
+      .join("\n")
+      .trim();
     if (!text) throw new Error("Gemini returned an empty specialist report.");
     return { agentId: request.agentId, text, model };
   } finally {
