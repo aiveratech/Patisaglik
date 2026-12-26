@@ -1,0 +1,51 @@
+name: Extract and publish PATISAGLIK source
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: extract-patisaglik-source
+  cancel-in-progress: false
+
+jobs:
+  extract:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout main
+        uses: actions/checkout@v4
+        with:
+          ref: main
+
+      - name: Validate archive
+        shell: bash
+        run: |
+          test -f patisaglik-ai-release-ready.zip
+          if unzip -Z1 patisaglik-ai-release-ready.zip | grep -E '(^|/)(\.env($|\.)|service-account[^/]*\.json$|.*credentials.*\.json$|id_rsa$|id_ed25519$)'; then
+            echo "::error::Potential secret file found in archive"
+            exit 1
+          fi
+          mkdir -p extracted
+          unzip -q patisaglik-ai-release-ready.zip -d extracted
+          if grep -RIlE --exclude='*.png' --exclude='*.jpg' --exclude='*.svg' '-----BEGIN (RSA |EC |OPENSSH )?PRIVATE KEY-----|"type"[[:space:]]*:[[:space:]]*"service_account"' extracted; then
+            echo "::error::Private key or service-account credential detected"
+            exit 1
+          fi
+
+      - name: Publish source files
+        shell: bash
+        run: |
+          shopt -s dotglob
+          cp -a extracted/. .
+          rm -rf extracted
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          if git diff --cached --quiet; then
+            echo "No source changes to publish."
+            exit 0
+          fi
+          git commit -m "chore: extract PATISAGLIK source files from release archive"
+          git push origin HEAD:main
